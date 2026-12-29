@@ -103,6 +103,16 @@ class DeviceController:
         if not self.it8811_connected: return False, "Not connected"
         return self.it8811.set_value(mode, value)
 
+    def set_load_current(self, current_a):
+        if not self.it8811_connected: return False, "Not connected"
+        return self.it8811.set_current(current_a)
+
+    def set_load_input(self, on: bool, fast: bool = False):
+        if not self.it8811_connected: return False, "Not connected"
+        if fast:
+            return self.it8811.set_input_fast(on)
+        return self.it8811.toggle_output("ON" if on else "OFF")
+
     def toggle_output(self, state):
         if not self.it8811_connected: return False, "Not connected"
         return self.it8811.toggle_output(state)
@@ -118,6 +128,37 @@ class DeviceController:
     def get_current(self):
         if not self.keysight_34461a_connected: return False, "Not connected"
         return self.keysight_34461a.get_current()
+
+    def measure_voltage_and_current(self, timeout=2.0):
+        """并行读取 DMM6500 电压(V)与 Keysight 34461A 电流(A)，返回解析后的浮点值"""
+        import concurrent.futures
+
+        results = {
+            'voltage': (False, "Not connected"),
+            'current': (False, "Not connected"),
+        }
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            future_volt = executor.submit(self.dmm6500.get_voltage) if self.dmm6500_connected else None
+            future_curr = executor.submit(self.keysight_34461a.get_current) if self.keysight_34461a_connected else None
+
+            if future_volt:
+                try:
+                    ok, val = future_volt.result(timeout=timeout)
+                    results['voltage'] = (True, float(val)) if ok else (False, val)
+                except Exception as e:
+                    logging.error(f"获取电压超时或失败: {e}")
+                    results['voltage'] = (False, str(e))
+
+            if future_curr:
+                try:
+                    ok, val = future_curr.result(timeout=timeout)
+                    results['current'] = (True, float(val)) if ok else (False, val)
+                except Exception as e:
+                    logging.error(f"获取电流超时或失败: {e}")
+                    results['current'] = (False, str(e))
+
+        return results
         
     def get_all_measurements(self, default_resistance=None):
         """并行获取所有测量数据"""

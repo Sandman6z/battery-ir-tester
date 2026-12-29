@@ -17,7 +17,7 @@ wheels = [
 ]
 
 [[package]]
-name = "auto-test-tool"
+name = "battery-ir-tester"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

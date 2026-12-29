@@ -18,13 +18,13 @@ class IT8811(BaseInstrument):
         super().__init__(resource_manager, resource_name, timeout)
 
     def initialize_device(self):
-        """初始化设备：连接后自动切换到 CR (恒阻) 模式"""
+        """初始化设备：确保输入关闭，并默认切换到 CR (恒阻) 模式"""
         try:
-            # IT8811 使用 FUNC RES 切换到恒阻模式
-            # （注意：FUNC 命令参数是 RES/CURR/VOLT/POW，不是 CR/CC/CV/CW）
+            self.write("INP 0")
+            time.sleep(0.1)
             self.write("FUNC RES")
-            time.sleep(0.3)
-            logging.info("IT8811 initialized to CR mode (FUNC RES)")
+            time.sleep(0.2)
+            logging.info("IT8811 initialized: INP 0, CR mode (FUNC RES)")
         except Exception as e:
             logging.error(f"Failed to initialize IT8811: {e}")
 
@@ -97,6 +97,19 @@ class IT8811(BaseInstrument):
 
     def set_resistance(self, value):
         return self.set_value("CR", value)
+
+    def set_current(self, current_a):
+        """设置恒流负载电流（单位：A）"""
+        return self.set_value("CC", f"{float(current_a):.6f}")
+
+    def set_input_fast(self, on: bool):
+        """快速开关电子负载输入（无额外 sleep 或 INP? 超时查询），满足 SOP 6.2.4 ≤2s 脉冲时序要求"""
+        try:
+            cmd = "INP 1" if on else "INP 0"
+            self.write(cmd)
+            return True, f"输入已{'开启' if on else '关闭'}"
+        except Exception as e:
+            return False, f"快速控制开关失败: {str(e)}"
 
     def toggle_output(self, state):
         try:
