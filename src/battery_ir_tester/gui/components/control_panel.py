@@ -5,6 +5,7 @@ from typing import Callable, Optional, Tuple
 
 from ...config import Config
 from ...measurement.internal_resistance import TestConfig, parse_load_values
+from ..theme import COLORS, DANGER_OUTLINE_BTN, PRIMARY_BTN, WARN_BTN
 
 
 class ControlPanel(ttk.LabelFrame):
@@ -139,13 +140,9 @@ class ControlPanel(ttk.LabelFrame):
             row4,
             text="▶ 开始测内阻",
             command=self._handle_start_stop,
-            bg="#2E7D32",
-            fg="white",
-            font=("TkDefaultFont", 10, "bold"),
             padx=16,
-            pady=5,
-            relief=tk.RAISED,
-            cursor="hand2",
+            pady=6,
+            **PRIMARY_BTN,
         )
         self.start_btn.pack(side=tk.LEFT, padx=(0, 10))
 
@@ -158,21 +155,17 @@ class ControlPanel(ttk.LabelFrame):
 
         self.force_off_btn = tk.Button(
             row4,
-            text="⚡ 强制断开负载",
+            text="强制断开负载",
             command=self._handle_force_off,
-            bg="#D32F2F",
-            fg="white",
-            font=("TkDefaultFont", 9, "bold"),
-            padx=10,
-            pady=4,
-            relief=tk.RAISED,
-            cursor="hand2",
+            padx=12,
+            pady=5,
+            **DANGER_OUTLINE_BTN,
         )
         self.force_off_btn.pack(side=tk.LEFT, padx=(0, 14))
 
         self.status_var = tk.StringVar(value="就绪：请连接三台设备并接好电池（DMM6500并电池两端，34461A串IT8811）")
         self.status_label = ttk.Label(
-            row4, textvariable=self.status_var, foreground="#1565C0"
+            row4, textvariable=self.status_var, foreground=COLORS["primary"]
         )
         self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
@@ -330,10 +323,18 @@ class ControlPanel(ttk.LabelFrame):
                 w.config(state=widget_state)
 
         if testing:
-            self.start_btn.config(text="■ 紧急停止", bg="#E65100", state=tk.NORMAL)
+            self.start_btn.config(
+                text="■ 停止测试",
+                state=tk.NORMAL,
+                **{k: WARN_BTN[k] for k in ("bg", "fg", "activebackground", "activeforeground", "highlightthickness", "highlightbackground")},
+            )
             self.ocv_btn.config(state=tk.DISABLED)
         else:
-            self.start_btn.config(text="▶ 开始测内阻", bg="#2E7D32")
+            self.start_btn.config(
+                text="▶ 开始测内阻",
+                **{k: PRIMARY_BTN[k] for k in ("bg", "fg", "activebackground", "activeforeground")},
+                highlightthickness=0,
+            )
 
     def update_button_states(
         self,

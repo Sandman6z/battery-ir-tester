@@ -1,5 +1,6 @@
 import logging
 import tkinter as tk
+from ..theme import COLORS, FONT_MONO, FONT_UI_BOLD
 from tkinter import messagebox, ttk
 from typing import Callable, Optional
 
@@ -81,9 +82,9 @@ class DataPanel(ttk.LabelFrame):
             self.tree.heading(col_id, text=heading)
             self.tree.column(col_id, width=width, minwidth=60, stretch=tk.NO, anchor=anchor)
 
-        self.tree.tag_configure("PASS", foreground="#1B5E20")
-        self.tree.tag_configure("WARN", foreground="#E65100")
-        self.tree.tag_configure("FAIL", foreground="#C62828")
+        self.tree.tag_configure("PASS", foreground=COLORS["success"], background="#F0FDF4")
+        self.tree.tag_configure("WARN", foreground=COLORS["warn"], background="#FFFBEB")
+        self.tree.tag_configure("FAIL", foreground=COLORS["danger"], background="#FEF2F2")
 
         vscroll = ttk.Scrollbar(table_container, orient=tk.VERTICAL, command=self.tree.yview)
         hscroll = ttk.Scrollbar(table_container, orient=tk.HORIZONTAL, command=self.tree.xview)
@@ -99,17 +100,22 @@ class DataPanel(ttk.LabelFrame):
         style = ttk.Style()
         style.configure(
             "DataPanel.Treeview",
-            background="#ffffff",
-            foreground="#222222",
-            fieldbackground="#ffffff",
-            rowheight=24,
+            background=COLORS["surface"],
+            foreground=COLORS["text"],
+            fieldbackground=COLORS["surface"],
+            bordercolor=COLORS["border"],
+            rowheight=26,
+            font=FONT_MONO,
         )
         style.configure(
             "DataPanel.Treeview.Heading",
-            background="#f3f4f6",
-            foreground="#333333",
-            font=("TkDefaultFont", 9, "bold"),
+            background=COLORS["surface_alt"],
+            foreground="#334155",
+            bordercolor=COLORS["border"],
+            font=FONT_UI_BOLD,
+            padding=(6, 5),
         )
+        style.map("DataPanel.Treeview", background=[("selected", COLORS["primary_soft"])], foreground=[("selected", COLORS["text"])])
 
     def _handle_export(self):
         if self._on_export_csv:

@@ -13,6 +13,7 @@ from .components.connection_guide import ConnectionGuideDialog
 from .components.connection_panel import ConnectionPanel
 from .components.control_panel import ControlPanel
 from .components.data_panel import DataPanel
+from .theme import apply_theme
 
 
 class MainWindow:
@@ -25,6 +26,7 @@ class MainWindow:
 
         self.root.title(Config.WINDOW_TITLE)
         self.root.geometry(Config.WINDOW_GEOMETRY)
+        apply_theme(self.root)
 
         self.is_testing = False
         self._stop_event = threading.Event()
@@ -38,7 +40,7 @@ class MainWindow:
         threading.Thread(target=self.scan_devices, daemon=True).start()
 
     def create_widgets(self):
-        main_frame = ttk.Frame(self.root, padding="10")
+        main_frame = ttk.Frame(self.root, padding="12", style="App.TFrame")
         main_frame.pack(fill=tk.BOTH, expand=True)
 
         # 1. 连接面板
