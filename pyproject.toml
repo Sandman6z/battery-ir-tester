@@ -1,6 +1,6 @@
 [project]
 name = "battery-ir-tester"
-version = "0.1.0"
+version = "0.2.0"
 description = "Automated Lithium Battery Internal Resistance Tester (SOP 6.2.4) using ITECH IT8811, Keithley DMM6500, and Keysight 34461A"
 authors = [
     { name = "Sandman Zhang", email = "zbnsandman@gmail.com" }
