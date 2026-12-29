@@ -19,6 +19,9 @@ def build():
         "--standalone",
         "--onefile",
         "--enable-plugin=tk-inter",
+        "--include-package=customtkinter",
+        "--include-package-data=customtkinter",
+        "--include-package=darkdetect",
         "--windows-console-mode=disable", # Hide console window
         "--output-dir=dist_nuitka",
         "--output-filename=BatteryIRTester.exe",

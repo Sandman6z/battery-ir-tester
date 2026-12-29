@@ -22,6 +22,8 @@ jobs:
       - name: Check installed entry points without launching the GUI
         run: >-
           uv run --no-sync python -I -c "from importlib.metadata import distribution;
+          import customtkinter;
+          import battery_ir_tester.gui.main_window;
           from battery_ir_tester.__main__ import main;
           from battery_ir_tester.main import main as app_main;
           entry = next(ep for ep in distribution('battery-ir-tester').entry_points if ep.group == 'console_scripts' and ep.name == 'battery-ir-tester');
