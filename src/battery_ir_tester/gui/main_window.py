@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox, ttk
 from ..config import Config
 from ..connection.diagnostics import check_local_network
 from ..measurement import InternalResistanceTester, compute_multi_load_summary
+from .components.about_dialog import HelpAboutDialog
 from .components.connection_guide import ConnectionGuideDialog
 from .components.connection_panel import ConnectionPanel
 from .components.control_panel import ControlPanel
@@ -78,6 +79,23 @@ class MainWindow:
         menubar.add_cascade(label="文件", menu=file_menu)
         self.root.config(menu=menubar)
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+
+        help_menu = tk.Menu(menubar, tearoff=0)
+        help_menu.add_command(label="SOP 6.2.4 原文规范...", command=lambda: self.open_help_about("sop"))
+        help_menu.add_command(label="连接与组网指南...", command=self.open_connection_guide)
+        help_menu.add_separator()
+        help_menu.add_command(label="关于本软件...", command=lambda: self.open_help_about("about"))
+        menubar.add_cascade(label="帮助", menu=help_menu)
+
+    def open_help_about(self, initial_tab: str = "sop"):
+        """打开「帮助 / 关于」对话框（含 SOP 6.2.4 原文与软件信息）。"""
+        dlg = getattr(self, "_help_dialog", None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.notebook.select(dlg.about_tab if initial_tab == "about" else dlg.sop_tab)
+            dlg.lift()
+            dlg.focus_force()
+            return
+        self._help_dialog = HelpAboutDialog(self.root, initial_tab=initial_tab)
 
     # ── 设备扫描与连接（复用现有架构） ──
 
