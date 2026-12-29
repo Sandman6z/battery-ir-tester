@@ -1,6 +1,6 @@
 import sys
 import os
-import tkinter as tk
+import customtkinter as ctk
 
 # 确保可以直接运行此文件
 if __name__ == "__main__":
@@ -24,7 +24,7 @@ else:
 
 def main():
     setup_logging()
-    root = tk.Tk()
+    root = ctk.CTk()
     
     # 初始化控制器和管理器
     device_controller = DeviceController()

@@ -1,15 +1,37 @@
+"""现代化 CustomTkinter 基础内阻测试控制面板（SOP 6.2.4）。"""
+from __future__ import annotations
+
 import re
 import tkinter as tk
-from tkinter import ttk
 from typing import Callable, Optional, Tuple
+
+import customtkinter as ctk
 
 from ...config import Config
 from ...measurement.internal_resistance import TestConfig, parse_load_values
-from ..theme import COLORS, DANGER_OUTLINE_BTN, PRIMARY_BTN, WARN_BTN
+from ..theme import (
+    CTK_COLORS,
+    CTK_FONT_BOLD,
+    CTK_FONT_SMALL,
+    CTK_FONT_UI,
+)
 
 
-class ControlPanel(ttk.LabelFrame):
-    """锂电池内阻测试参数配置与控制面板（SOP 6.2.4）"""
+def _map_status_color(color: str) -> str | tuple[str, str]:
+    c = str(color).lower()
+    if c in ("#1b5e20", "#15803d", "green"):
+        return CTK_COLORS["success"]
+    if c in ("#e65100", "#b45309", "orange"):
+        return CTK_COLORS["warn"]
+    if c in ("#c62828", "#b91c1c", "red"):
+        return CTK_COLORS["danger"]
+    if c in ("#1565c0", "#2563eb"):
+        return CTK_COLORS["primary"]
+    return color
+
+
+class ControlPanel(ctk.CTkFrame):
+    """锂电池内阻测试参数配置与控制面板（SOP 6.2.4）。"""
 
     MODE_OPTIONS = {
         "CR (恒阻 Ω)": "CR",
@@ -17,7 +39,7 @@ class ControlPanel(ttk.LabelFrame):
     }
 
     def __init__(self, master, controller):
-        super().__init__(master, text="锂电池内阻测试控制 (SOP 6.2.4)", padding="10")
+        super().__init__(master, fg_color="transparent")
         self.controller = controller
         self._is_testing = False
 
@@ -33,141 +55,196 @@ class ControlPanel(ttk.LabelFrame):
             keysight_connected=False,
         )
 
+    def _entry(self, parent, textvariable, width=90) -> ctk.CTkEntry:
+        return ctk.CTkEntry(
+            parent,
+            textvariable=textvariable,
+            width=width,
+            height=28,
+            corner_radius=7,
+            font=CTK_FONT_SMALL,
+            fg_color=CTK_COLORS["input_bg"],
+            border_color=CTK_COLORS["btn_sec_border"],
+            text_color=CTK_COLORS["text"],
+        )
+
+    def _combo(self, parent, textvariable, values, width=140, command=None) -> ctk.CTkComboBox:
+        return ctk.CTkComboBox(
+            parent,
+            variable=textvariable,
+            values=values,
+            width=width,
+            height=28,
+            corner_radius=7,
+            state="readonly",
+            font=CTK_FONT_SMALL,
+            fg_color=CTK_COLORS["input_bg"],
+            border_color=CTK_COLORS["btn_sec_border"],
+            button_color=CTK_COLORS["btn_sec"],
+            button_hover_color=CTK_COLORS["btn_sec_hover"],
+            text_color=CTK_COLORS["text"],
+            dropdown_fg_color=CTK_COLORS["surface"],
+            dropdown_text_color=CTK_COLORS["text"],
+            dropdown_hover_color=CTK_COLORS["primary_soft"],
+            command=command,
+        )
+
     def create_widgets(self):
         # ── 第 1 行：样品编号 & SOP 电池预设 ──
-        row1 = ttk.Frame(self)
-        row1.pack(fill=tk.X, pady=3)
+        row1 = ctk.CTkFrame(self, fg_color="transparent")
+        row1.pack(fill="x", pady=3)
 
-        ttk.Label(row1, text="样品编号:").pack(side=tk.LEFT, padx=(0, 4))
+        ctk.CTkLabel(row1, text="样品编号:", font=CTK_FONT_UI, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 4))
         self.sample_id_var = tk.StringVar(value=f"{Config.BATTERY_SAMPLE_PREFIX}-001")
-        self.sample_id_entry = ttk.Entry(row1, textvariable=self.sample_id_var, width=14)
-        self.sample_id_entry.pack(side=tk.LEFT, padx=(0, 6))
+        self.sample_id_entry = self._entry(row1, self.sample_id_var, width=120)
+        self.sample_id_entry.pack(side="left", padx=(0, 8))
 
         self.auto_inc_var = tk.BooleanVar(value=True)
-        self.auto_inc_check = ttk.Checkbutton(
-            row1, text="测完自动递增", variable=self.auto_inc_var
-        )
-        self.auto_inc_check.pack(side=tk.LEFT, padx=(0, 16))
-
-        ttk.Label(row1, text="SOP 电池预设:").pack(side=tk.LEFT, padx=(0, 4))
-        self.preset_var = tk.StringVar(value="自定义")
-        self.preset_combo = ttk.Combobox(
+        self.auto_inc_check = ctk.CTkCheckBox(
             row1,
-            textvariable=self.preset_var,
-            values=list(Config.BATTERY_PRESETS.keys()),
-            state="readonly",
-            width=30,
+            text="测完自动递增",
+            variable=self.auto_inc_var,
+            font=CTK_FONT_SMALL,
+            text_color=CTK_COLORS["text"],
+            checkbox_width=18,
+            checkbox_height=18,
+            corner_radius=5,
         )
-        self.preset_combo.pack(side=tk.LEFT, padx=(0, 6))
-        self.preset_combo.bind("<<ComboboxSelected>>", self._on_preset_selected)
+        self.auto_inc_check.pack(side="left", padx=(0, 16))
+
+        ctk.CTkLabel(row1, text="SOP 电池预设:", font=CTK_FONT_UI, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 4))
+        self.preset_var = tk.StringVar(value="自定义")
+        self.preset_combo = self._combo(
+            row1,
+            self.preset_var,
+            list(Config.BATTERY_PRESETS.keys()),
+            width=260,
+            command=self._on_preset_selected,
+        )
+        self.preset_combo.pack(side="left")
 
         # ── 第 2 行：负载模式、负载值与时序参数 ──
-        row2 = ttk.Frame(self)
-        row2.pack(fill=tk.X, pady=3)
+        row2 = ctk.CTkFrame(self, fg_color="transparent")
+        row2.pack(fill="x", pady=3)
 
-        ttk.Label(row2, text="负载模式:").pack(side=tk.LEFT, padx=(0, 4))
+        ctk.CTkLabel(row2, text="负载模式:", font=CTK_FONT_UI, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 4))
         default_mode_label = next(
             (k for k, v in self.MODE_OPTIONS.items() if v == Config.BATTERY_DEFAULT_LOAD_MODE),
             "CR (恒阻 Ω)",
         )
         self.mode_var = tk.StringVar(value=default_mode_label)
-        self.mode_combo = ttk.Combobox(
+        self.mode_combo = self._combo(
             row2,
-            textvariable=self.mode_var,
-            values=list(self.MODE_OPTIONS.keys()),
-            state="readonly",
-            width=13,
+            self.mode_var,
+            list(self.MODE_OPTIONS.keys()),
+            width=120,
+            command=self._on_mode_changed,
         )
-        self.mode_combo.pack(side=tk.LEFT, padx=(0, 10))
-        self.mode_combo.bind("<<ComboboxSelected>>", self._on_mode_changed)
+        self.mode_combo.pack(side="left", padx=(0, 12))
 
         default_load_text = "负载电阻 (Ω):" if Config.BATTERY_DEFAULT_LOAD_MODE == "CR" else "负载电流 (mA):"
-        self.load_label = ttk.Label(row2, text=default_load_text)
-        self.load_label.pack(side=tk.LEFT, padx=(0, 4))
+        self.load_label = ctk.CTkLabel(row2, text=default_load_text, font=CTK_FONT_UI, text_color=CTK_COLORS["muted"])
+        self.load_label.pack(side="left", padx=(0, 4))
         self.load_values_var = tk.StringVar(value=Config.BATTERY_DEFAULT_LOAD_VALUES)
-        self.load_values_entry = ttk.Entry(row2, textvariable=self.load_values_var, width=16)
-        self.load_values_entry.pack(side=tk.LEFT, padx=(0, 4))
-        ttk.Label(row2, text="(多档用逗号分隔)", foreground="#666666").pack(
-            side=tk.LEFT, padx=(0, 12)
-        )
+        self.load_values_entry = self._entry(row2, self.load_values_var, width=110)
+        self.load_values_entry.pack(side="left", padx=(0, 4))
+        ctk.CTkLabel(row2, text="(多档逗号分隔)", font=CTK_FONT_SMALL, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 12))
 
-        ttk.Label(row2, text="加载延迟(s):").pack(side=tk.LEFT, padx=(0, 3))
+        ctk.CTkLabel(row2, text="延迟(s):", font=CTK_FONT_UI, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 3))
         self.delay_var = tk.StringVar(value=str(Config.BATTERY_LOAD_DELAY_S))
-        self.delay_entry = ttk.Entry(row2, textvariable=self.delay_var, width=6)
-        self.delay_entry.pack(side=tk.LEFT, padx=(0, 10))
+        self.delay_entry = self._entry(row2, self.delay_var, width=54)
+        self.delay_entry.pack(side="left", padx=(0, 10))
 
-        ttk.Label(row2, text="最大通电(s):").pack(side=tk.LEFT, padx=(0, 3))
+        ctk.CTkLabel(row2, text="最大通电(s):", font=CTK_FONT_UI, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 3))
         self.max_dur_var = tk.StringVar(value=str(Config.BATTERY_MAX_LOAD_DURATION_S))
-        self.max_dur_entry = ttk.Entry(row2, textvariable=self.max_dur_var, width=6)
-        self.max_dur_entry.pack(side=tk.LEFT, padx=(0, 10))
+        self.max_dur_entry = self._entry(row2, self.max_dur_var, width=54)
+        self.max_dur_entry.pack(side="left", padx=(0, 10))
 
-        ttk.Label(row2, text="多档间隔(s):").pack(side=tk.LEFT, padx=(0, 3))
+        ctk.CTkLabel(row2, text="多档间隔(s):", font=CTK_FONT_UI, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 3))
         self.rest_var = tk.StringVar(value=str(Config.BATTERY_REST_BETWEEN_LOADS_S))
-        self.rest_entry = ttk.Entry(row2, textvariable=self.rest_var, width=6)
-        self.rest_entry.pack(side=tk.LEFT)
+        self.rest_entry = self._entry(row2, self.rest_var, width=54)
+        self.rest_entry.pack(side="left")
 
         # ── 第 3 行：可选合格判定限值 (SOP 7.2) ──
-        row3 = ttk.Frame(self)
-        row3.pack(fill=tk.X, pady=3)
+        row3 = ctk.CTkFrame(self, fg_color="transparent")
+        row3.pack(fill="x", pady=3)
 
-        ttk.Label(row3, text="判定限值(可选):").pack(side=tk.LEFT, padx=(0, 8))
+        ctk.CTkLabel(row3, text="判定限值(可选):", font=CTK_FONT_UI, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 8))
 
-        ttk.Label(row3, text="OCV下限(V):").pack(side=tk.LEFT, padx=(0, 3))
-        self.ocv_min_var = tk.StringVar(value="")
-        self.ocv_min_entry = ttk.Entry(row3, textvariable=self.ocv_min_var, width=7)
-        self.ocv_min_entry.pack(side=tk.LEFT, padx=(0, 10))
-
-        ttk.Label(row3, text="OCV上限(V):").pack(side=tk.LEFT, padx=(0, 3))
-        self.ocv_max_var = tk.StringVar(value="")
-        self.ocv_max_entry = ttk.Entry(row3, textvariable=self.ocv_max_var, width=7)
-        self.ocv_max_entry.pack(side=tk.LEFT, padx=(0, 10))
-
-        ttk.Label(row3, text="V_load下限(V):").pack(side=tk.LEFT, padx=(0, 3))
-        self.vload_min_var = tk.StringVar(value="")
-        self.vload_min_entry = ttk.Entry(row3, textvariable=self.vload_min_var, width=7)
-        self.vload_min_entry.pack(side=tk.LEFT, padx=(0, 10))
-
-        ttk.Label(row3, text="内阻Ri上限(Ω):").pack(side=tk.LEFT, padx=(0, 3))
-        self.ri_max_var = tk.StringVar(value="")
-        self.ri_max_entry = ttk.Entry(row3, textvariable=self.ri_max_var, width=7)
-        self.ri_max_entry.pack(side=tk.LEFT)
+        for lbl_txt, attr_var, attr_ent in (
+            ("OCV下限(V):", "ocv_min_var", "ocv_min_entry"),
+            ("OCV上限(V):", "ocv_max_var", "ocv_max_entry"),
+            ("V_load下限(V):", "vload_min_var", "vload_min_entry"),
+            ("Ri上限(Ω):", "ri_max_var", "ri_max_entry"),
+        ):
+            ctk.CTkLabel(row3, text=lbl_txt, font=CTK_FONT_SMALL, text_color=CTK_COLORS["muted"]).pack(side="left", padx=(0, 3))
+            var = tk.StringVar(value="")
+            ent = self._entry(row3, var, width=64)
+            ent.pack(side="left", padx=(0, 10))
+            setattr(self, attr_var, var)
+            setattr(self, attr_ent, ent)
 
         # ── 第 4 行：操作按钮与状态提示 ──
-        row4 = ttk.Frame(self)
-        row4.pack(fill=tk.X, pady=(8, 2))
+        row4 = ctk.CTkFrame(self, fg_color="transparent")
+        row4.pack(fill="x", pady=(8, 2))
 
-        self.start_btn = tk.Button(
+        self.start_btn = ctk.CTkButton(
             row4,
             text="▶ 开始测内阻",
             command=self._handle_start_stop,
-            padx=16,
-            pady=6,
-            **PRIMARY_BTN,
+            width=136,
+            height=34,
+            corner_radius=8,
+            font=CTK_FONT_BOLD,
+            fg_color=CTK_COLORS["primary"],
+            hover_color=CTK_COLORS["primary_hover"],
+            text_color="#FFFFFF",
         )
-        self.start_btn.pack(side=tk.LEFT, padx=(0, 10))
+        self.start_btn.pack(side="left", padx=(0, 8))
 
-        self.ocv_btn = ttk.Button(
+        self.ocv_btn = ctk.CTkButton(
             row4,
             text="测开路电压 (OCV)",
             command=self._handle_ocv,
+            width=136,
+            height=34,
+            corner_radius=8,
+            font=CTK_FONT_UI,
+            fg_color=CTK_COLORS["btn_sec"],
+            hover_color=CTK_COLORS["btn_sec_hover"],
+            border_color=CTK_COLORS["btn_sec_border"],
+            border_width=1,
+            text_color=CTK_COLORS["text"],
         )
-        self.ocv_btn.pack(side=tk.LEFT, padx=(0, 10))
+        self.ocv_btn.pack(side="left", padx=(0, 8))
 
-        self.force_off_btn = tk.Button(
+        self.force_off_btn = ctk.CTkButton(
             row4,
             text="强制断开负载",
             command=self._handle_force_off,
-            padx=12,
-            pady=5,
-            **DANGER_OUTLINE_BTN,
+            width=116,
+            height=34,
+            corner_radius=8,
+            font=CTK_FONT_BOLD,
+            fg_color=CTK_COLORS["danger_bg"],
+            hover_color=CTK_COLORS["btn_sec_hover"],
+            border_color=CTK_COLORS["danger"],
+            border_width=1,
+            text_color=CTK_COLORS["danger"],
         )
-        self.force_off_btn.pack(side=tk.LEFT, padx=(0, 14))
+        self.force_off_btn.pack(side="left", padx=(0, 12))
 
-        self.status_var = tk.StringVar(value="就绪：请连接三台设备并接好电池（DMM6500并电池两端，34461A串IT8811）")
-        self.status_label = ttk.Label(
-            row4, textvariable=self.status_var, foreground=COLORS["primary"]
+        self.status_var = tk.StringVar(
+            value="就绪：请连接三台设备并接好电池（DMM6500并电池两端，34461A串IT8811）"
         )
-        self.status_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.status_label = ctk.CTkLabel(
+            row4,
+            textvariable=self.status_var,
+            font=CTK_FONT_SMALL,
+            text_color=CTK_COLORS["primary"],
+            anchor="w",
+        )
+        self.status_label.pack(side="left", fill="x", expand=True)
 
         self._param_widgets = [
             self.sample_id_entry,
@@ -216,16 +293,13 @@ class ControlPanel(ttk.LabelFrame):
 
     # ── 交互逻辑 ──
 
-    def _on_mode_changed(self, _event=None):
+    def _on_mode_changed(self, _value=None):
         mode = self.MODE_OPTIONS.get(self.mode_var.get(), "CC")
-        if mode == "CC":
-            self.load_label.config(text="负载电流 (mA):")
-        else:
-            self.load_label.config(text="负载电阻 (Ω):")
+        self.load_label.configure(text="负载电流 (mA):" if mode == "CC" else "负载电阻 (Ω):")
 
-    def _on_preset_selected(self, _event=None):
-        preset_name = self.preset_var.get()
-        preset = Config.BATTERY_PRESETS.get(preset_name)
+    def _on_preset_selected(self, preset_name=None):
+        name = preset_name or self.preset_var.get()
+        preset = Config.BATTERY_PRESETS.get(name)
         if not preset:
             return
         mode = preset.get("mode", "CC")
@@ -250,7 +324,6 @@ class ControlPanel(ttk.LabelFrame):
             raise ValueError(f"{field_name} 必须是有效数字: {s}")
 
     def build_test_config(self) -> Tuple[str, TestConfig]:
-        """从界面读取并校验测试参数，返回 (sample_id, TestConfig)"""
         sample_id = self.sample_id_var.get().strip()
         if not sample_id:
             raise ValueError("请输入样品编号")
@@ -262,12 +335,10 @@ class ControlPanel(ttk.LabelFrame):
             delay_s = float(self.delay_var.get().strip())
         except ValueError:
             raise ValueError("加载延迟时间必须是有效数字")
-
         try:
             max_dur_s = float(self.max_dur_var.get().strip())
         except ValueError:
             raise ValueError("最大通电时间必须是有效数字")
-
         try:
             rest_s = float(self.rest_var.get().strip())
         except ValueError:
@@ -292,11 +363,9 @@ class ControlPanel(ttk.LabelFrame):
         ok, err = cfg.validate()
         if not ok:
             raise ValueError(err)
-
         return sample_id, cfg
 
     def increment_sample_id(self):
-        """如果勾选了自动递增，则将样品编号末尾数字 +1（如 DUT-001 -> DUT-002）"""
         if not self.auto_inc_var.get():
             return
         current = self.sample_id_var.get().strip()
@@ -308,32 +377,41 @@ class ControlPanel(ttk.LabelFrame):
         elif current:
             self.sample_id_var.set(f"{current}-2")
 
-    def set_status(self, text: str, color: str = "#1565C0"):
+    def set_status(self, text: str, color: str = "#2563EB"):
         self.status_var.set(text)
-        self.status_label.config(foreground=color)
+        self.status_label.configure(text_color=_map_status_color(color))
+
+    def refresh_theme(self, _mode: Optional[str] = None):
+        """CTk 使用双色元组自动切换，保留接口兼容 MainWindow。"""
+        pass
 
     def set_testing_state(self, testing: bool):
-        """切换测试中/空闲状态"""
         self._is_testing = testing
-        widget_state = tk.DISABLED if testing else tk.NORMAL
+        state = "disabled" if testing else "normal"
         for w in self._param_widgets:
-            if isinstance(w, ttk.Combobox):
-                w.config(state=tk.DISABLED if testing else "readonly")
+            if isinstance(w, ctk.CTkComboBox):
+                w.configure(state="disabled" if testing else "readonly")
             else:
-                w.config(state=widget_state)
+                w.configure(state=state)
 
         if testing:
-            self.start_btn.config(
+            self.start_btn.configure(
                 text="■ 停止测试",
-                state=tk.NORMAL,
-                **{k: WARN_BTN[k] for k in ("bg", "fg", "activebackground", "activeforeground", "highlightthickness", "highlightbackground")},
+                state="normal",
+                fg_color=CTK_COLORS["warn_bg"],
+                hover_color=CTK_COLORS["btn_sec_hover"],
+                border_color=CTK_COLORS["warn"],
+                border_width=1,
+                text_color=CTK_COLORS["warn"],
             )
-            self.ocv_btn.config(state=tk.DISABLED)
+            self.ocv_btn.configure(state="disabled")
         else:
-            self.start_btn.config(
+            self.start_btn.configure(
                 text="▶ 开始测内阻",
-                **{k: PRIMARY_BTN[k] for k in ("bg", "fg", "activebackground", "activeforeground")},
-                highlightthickness=0,
+                fg_color=CTK_COLORS["primary"],
+                hover_color=CTK_COLORS["primary_hover"],
+                border_width=0,
+                text_color="#FFFFFF",
             )
 
     def update_button_states(
@@ -342,9 +420,8 @@ class ControlPanel(ttk.LabelFrame):
         dmm6500_connected: bool,
         keysight_connected: bool,
     ):
-        """根据三台设备连接状态更新按钮可用性"""
         all_connected = it8811_connected and dmm6500_connected and keysight_connected
         if not self._is_testing:
-            self.start_btn.config(state=tk.NORMAL if all_connected else tk.DISABLED)
-            self.ocv_btn.config(state=tk.NORMAL if dmm6500_connected else tk.DISABLED)
-        self.force_off_btn.config(state=tk.NORMAL if it8811_connected else tk.DISABLED)
+            self.start_btn.configure(state="normal" if all_connected else "disabled")
+            self.ocv_btn.configure(state="normal" if dmm6500_connected else "disabled")
+        self.force_off_btn.configure(state="normal" if it8811_connected else "disabled")

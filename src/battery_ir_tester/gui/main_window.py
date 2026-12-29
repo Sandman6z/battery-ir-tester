@@ -5,15 +5,31 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import customtkinter as ctk
+
 from ..config import Config
 from ..connection.diagnostics import check_local_network
-from ..measurement import InternalResistanceTester, compute_multi_load_summary
+from ..measurement import (
+    InternalResistanceTester,
+    ModelProfileTestRunner,
+    compute_multi_load_summary,
+)
 from .components.about_dialog import HelpAboutDialog
 from .components.connection_guide import ConnectionGuideDialog
 from .components.connection_panel import ConnectionPanel
 from .components.control_panel import ControlPanel
 from .components.data_panel import DataPanel
-from .theme import apply_theme
+from .components.kpi_bar import KPIBar
+from .components.model_test_panel import ModelTestPanel
+from .theme import (
+    CTK_COLORS,
+    CTK_FONT_UI,
+    THEME_NAMES,
+    apply_theme,
+    apply_treeview_theme,
+    load_theme_mode,
+    save_theme_mode,
+)
 
 
 class MainWindow:
@@ -23,10 +39,13 @@ class MainWindow:
         self.data_manager = data_manager
         self.connection_manager = device_controller.connection_manager
         self.tester = InternalResistanceTester(device_controller)
+        self.model_runner = ModelProfileTestRunner(device_controller)
 
+        self.theme_mode = load_theme_mode()
         self.root.title(Config.WINDOW_TITLE)
-        self.root.geometry(Config.WINDOW_GEOMETRY)
-        apply_theme(self.root)
+        self.root.geometry("1120x800")
+        self.root.minsize(980, 680)
+        apply_theme(self.root, self.theme_mode)
 
         self.is_testing = False
         self._stop_event = threading.Event()
@@ -40,37 +59,77 @@ class MainWindow:
         threading.Thread(target=self.scan_devices, daemon=True).start()
 
     def create_widgets(self):
-        main_frame = ttk.Frame(self.root, padding="12", style="App.TFrame")
-        main_frame.pack(fill=tk.BOTH, expand=True)
+        main_frame = ctk.CTkFrame(self.root, fg_color=CTK_COLORS["bg"], corner_radius=0)
+        main_frame.pack(fill="both", expand=True)
 
-        # 1. 连接面板
+        content = ctk.CTkFrame(main_frame, fg_color="transparent")
+        content.pack(fill="both", expand=True, padx=14, pady=12)
+
+        # 1. 设备连接面板（右上角带深/浅主题一键切换）
         self.connection_panel = ConnectionPanel(
-            main_frame,
+            content,
             self.device_controller,
             on_connect_status_change=self.on_device_status_change,
             on_rescan=self.on_rescan_clicked,
             on_network_check=self.run_network_check,
             on_open_guide=self.open_connection_guide,
+            on_toggle_theme=self.toggle_theme,
+            theme_mode=self.theme_mode,
         )
-        self.connection_panel.pack(fill=tk.X, pady=5)
+        self.connection_panel.pack(fill="x", pady=(0, 10))
 
-        # 2. 锂电池内阻测试参数与控制面板
-        self.control_panel = ControlPanel(main_frame, self.device_controller)
+        # 2. 4 格实时 KPI 读数条
+        self.kpi_bar = KPIBar(content)
+        self.kpi_bar.pack(fill="x", pady=(0, 10))
+
+        # 3. 测试控制双标签页（圆角 CTkTabview）
+        self.mode_tabview = ctk.CTkTabview(
+            content,
+            fg_color=CTK_COLORS["surface"],
+            border_color=CTK_COLORS["border"],
+            border_width=1,
+            corner_radius=12,
+            segmented_button_fg_color=CTK_COLORS["surface_alt"],
+            segmented_button_selected_color=CTK_COLORS["primary"],
+            segmented_button_selected_hover_color=CTK_COLORS["primary_hover"],
+            segmented_button_unselected_color=CTK_COLORS["surface_alt"],
+            segmented_button_unselected_hover_color=CTK_COLORS["btn_sec_hover"],
+            text_color=CTK_COLORS["text"],
+            height=210,
+        )
+        self.mode_tabview._segmented_button.configure(font=CTK_FONT_UI)
+        self.mode_tabview.pack(fill="x", pady=(0, 10))
+
+        tab_base = self.mode_tabview.add("基础内阻测试 (SOP 6.2.4)")
+        tab_model = self.mode_tabview.add("型号专项测试 (CP583083 等)")
+
+        self.control_panel = ControlPanel(tab_base, self.device_controller)
         self.control_panel.set_callbacks(
             on_start_test=self.start_ir_test,
             on_stop_test=self.stop_ir_test,
             on_measure_ocv=self.measure_ocv,
             on_force_off=self.force_load_off,
         )
-        self.control_panel.pack(fill=tk.X, pady=5)
+        self.control_panel.pack(fill="x", padx=4, pady=2)
 
-        # 3. 测试结果表格与 SOP 统计面板
+        self.model_test_panel = ModelTestPanel(tab_model, self.device_controller)
+        self.model_test_panel.set_callbacks(
+            on_start_steady=self.start_model_steady_test,
+            on_start_pulse=self.start_model_pulse_test,
+            on_start_depass=self.start_model_depassivation,
+            on_stop_test=self.stop_ir_test,
+            on_force_off=self.force_load_off,
+        )
+        self.model_test_panel.pack(fill="x", padx=4, pady=2)
+
+        # 4. 测试结果表格与 SOP 统计面板
         self.data_panel = DataPanel(
-            main_frame,
+            content,
             self.data_manager,
             on_export_csv=self.save_to_csv,
+            theme_mode=self.theme_mode,
         )
-        self.data_panel.pack(fill=tk.BOTH, expand=True, pady=5)
+        self.data_panel.pack(fill="both", expand=True)
 
     def setup_menu(self):
         menubar = tk.Menu(self.root)
@@ -79,6 +138,18 @@ class MainWindow:
         file_menu.add_separator()
         file_menu.add_command(label="退出", command=self.on_closing)
         menubar.add_cascade(label="文件", menu=file_menu)
+
+        view_menu = tk.Menu(menubar, tearoff=0)
+        self.theme_var = tk.StringVar(value=self.theme_mode)
+        for mode, label in THEME_NAMES.items():
+            view_menu.add_radiobutton(
+                label=label,
+                variable=self.theme_var,
+                value=mode,
+                command=lambda m=mode: self.switch_theme(m),
+            )
+        menubar.add_cascade(label="视图", menu=view_menu)
+
         self.root.config(menu=menubar)
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
 
@@ -88,6 +159,22 @@ class MainWindow:
         help_menu.add_separator()
         help_menu.add_command(label="关于本软件...", command=lambda: self.open_help_about("about"))
         menubar.add_cascade(label="帮助", menu=help_menu)
+
+    def toggle_theme(self):
+        """一键在深色仪器风与极简浅色之间切换。"""
+        next_mode = "light" if self.theme_mode == "dark" else "dark"
+        self.switch_theme(next_mode)
+
+    def switch_theme(self, mode: str):
+        """零闪烁切换 A. 深色仪器风 / B. 极简现代浅色 并持久化偏好。"""
+        self.theme_mode = "light" if str(mode).lower() == "light" else "dark"
+        ctk.set_appearance_mode(self.theme_mode)
+        apply_treeview_theme(self.root, self.theme_mode)
+        save_theme_mode(self.theme_mode)
+        if hasattr(self, "theme_var"):
+            self.theme_var.set(self.theme_mode)
+        self.connection_panel.set_theme_mode(self.theme_mode)
+        self.data_panel.refresh_theme(self.theme_mode)
 
     def open_help_about(self, initial_tab: str = "sop"):
         """打开「帮助 / 关于」对话框（含 SOP 6.2.4 原文与软件信息）。"""
@@ -255,11 +342,13 @@ class MainWindow:
         )
 
     def _sync_control_buttons(self):
-        self.control_panel.update_button_states(
+        kwargs = dict(
             it8811_connected=self.device_controller.it8811_connected,
             dmm6500_connected=self.device_controller.dmm6500_connected,
             keysight_connected=self.device_controller.keysight_34461a_connected,
         )
+        self.control_panel.update_button_states(**kwargs)
+        self.model_test_panel.update_button_states(**kwargs)
 
     def on_device_status_change(self, device_type, connected):
         self._sync_control_buttons()
@@ -292,6 +381,12 @@ class MainWindow:
             def _update_ui():
                 self.data_manager.add_record(record)
                 self.data_panel.add_record_row(record)
+                self.kpi_bar.update_values(
+                    v_idle=record.v_idle,
+                    v_load=record.v_load,
+                    i_load_ma=record.i_load_ma,
+                    ri_ohm=record.r_internal_ohm,
+                )
             self.root.after(0, _update_ui)
 
         def task():
@@ -350,13 +445,171 @@ class MainWindow:
         """请求立即停止测试并断开负载"""
         self._stop_event.set()
         self.control_panel.set_status("正在停止并断开负载...", "#C62828")
-        logging.info("用户请求紧急停止内阻测试")
+        self.model_test_panel.set_status("正在停止并断开负载...", "#C62828")
+        logging.info("用户请求紧急停止测试")
+
+    # ── 型号专项测试流程（CP583083 等） ──
+
+    def _run_model_task(self, action_name: str, worker_fn, auto_inc: bool = True):
+        if self.is_testing:
+            return
+        self.is_testing = True
+        self._stop_event.clear()
+        self.control_panel.set_testing_state(True)
+        self.model_test_panel.set_testing_state(True, action=action_name)
+
+        def on_progress(msg: str):
+            self.root.after(0, lambda m=msg: self.model_test_panel.set_status(m, "#E65100"))
+
+        def on_step_result(record):
+            def _update_ui():
+                self.data_manager.add_record(record)
+                self.data_panel.add_record_row(record)
+                self.kpi_bar.update_values(
+                    v_idle=record.v_idle,
+                    v_load=record.v_load,
+                    i_load_ma=record.i_load_ma,
+                    ri_ohm=record.r_internal_ohm,
+                )
+            self.root.after(0, _update_ui)
+
+        def task():
+            try:
+                ok, _data, msg = worker_fn(on_progress, on_step_result, self._stop_event.is_set)
+
+                def _finish():
+                    if ok:
+                        self.model_test_panel.set_status(msg, "#1B5E20")
+                        if auto_inc:
+                            self.model_test_panel.increment_sample_id()
+                    else:
+                        self.model_test_panel.set_status(f"未完成: {msg}", "#C62828")
+                        if not self._stop_event.is_set():
+                            messagebox.showerror("测试失败", msg)
+
+                self.root.after(0, _finish)
+            except Exception as e:
+                logging.exception("型号专项测试异常")
+                self.root.after(0, lambda err=str(e): (
+                    self.model_test_panel.set_status(f"测试异常: {err}", "#C62828"),
+                    messagebox.showerror("测试异常", err),
+                ))
+            finally:
+                def _cleanup():
+                    self.is_testing = False
+                    self._stop_event.clear()
+                    self.control_panel.set_testing_state(False)
+                    self.model_test_panel.set_testing_state(False)
+                    self._sync_control_buttons()
+                self.root.after(0, _cleanup)
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _confirm_model_isolation(self, profile) -> bool:
+        if not profile.cell_isolation_note:
+            return True
+        if self.model_test_panel.isolated_var.get():
+            return True
+        return messagebox.askyesno(
+            "样品隔离确认",
+            f"{profile.cell_isolation_note}\n\n确认当前样品已满足隔离要求并继续测试吗？",
+        )
+
+    def start_model_steady_test(self):
+        profile = self.model_test_panel.get_selected_profile()
+        if profile is None:
+            messagebox.showerror("错误", "未找到所选型号的测试规则")
+            return
+        try:
+            sample_id = self.model_test_panel.get_sample_id()
+        except ValueError as e:
+            messagebox.showerror("参数错误", str(e))
+            return
+        if not self._confirm_model_isolation(profile):
+            return
+        temp = self.model_test_panel.get_temperature()
+        self.model_test_panel.set_status(f"开始 {profile.model_id} 稳态内阻 ({temp})...", "#E65100")
+
+        def worker(on_progress, on_step_result, should_stop):
+            return self.model_runner.run_steady_state_test(
+                sample_id=sample_id,
+                profile=profile,
+                temperature=temp,
+                on_progress=on_progress,
+                on_step_result=on_step_result,
+                should_stop=should_stop,
+            )
+
+        self._run_model_task("steady", worker, auto_inc=True)
+
+    def start_model_pulse_test(self):
+        profile = self.model_test_panel.get_selected_profile()
+        if profile is None:
+            messagebox.showerror("错误", "未找到所选型号的测试规则")
+            return
+        try:
+            sample_id = self.model_test_panel.get_sample_id()
+            pulse_count = self.model_test_panel.get_pulse_count()
+        except ValueError as e:
+            messagebox.showerror("参数错误", str(e))
+            return
+        if not self._confirm_model_isolation(profile):
+            return
+        temp = self.model_test_panel.get_temperature()
+        if profile.pulse and profile.pulse.require_oscilloscope:
+            rest_min = profile.get_rest_interval_s(temp) / 60.0
+            ok_go = messagebox.askokcancel(
+                "示波器波形采集提醒",
+                f"当前 {profile.model_id} 脉冲内阻规则要求使用示波器保存完整波形（200 ms + 前后段）。\n"
+                f"本次将执行 {pulse_count} 次脉冲（1 A / 200 ms），每次间隔 {rest_min:g} 分钟（{temp}）。\n\n"
+                "表格中记录的万用表数值仅作参考，请确保示波器已就绪。\n是否开始？",
+            )
+            if not ok_go:
+                return
+        self.model_test_panel.set_status(f"开始 {profile.model_id} 脉冲内阻 ({temp})...", "#E65100")
+
+        def worker(on_progress, on_step_result, should_stop):
+            return self.model_runner.run_pulse_sequence(
+                sample_id=sample_id,
+                profile=profile,
+                temperature=temp,
+                pulse_count=pulse_count,
+                on_progress=on_progress,
+                on_step_result=on_step_result,
+                should_stop=should_stop,
+            )
+
+        self._run_model_task("pulse", worker, auto_inc=True)
+
+    def start_model_depassivation(self):
+        profile = self.model_test_panel.get_selected_profile()
+        if profile is None:
+            messagebox.showerror("错误", "未找到所选型号的测试规则")
+            return
+        try:
+            current_ma = self.model_test_panel.get_depass_current_ma()
+        except ValueError as e:
+            messagebox.showerror("参数错误", str(e))
+            return
+        self.model_test_panel.set_status(
+            f"开始 {profile.model_id} 去钝化放电 ({current_ma:g} mA)...", "#E65100"
+        )
+
+        def worker(on_progress, _on_step_result, should_stop):
+            return self.model_runner.run_depassivation(
+                profile=profile,
+                current_ma=current_ma,
+                on_progress=on_progress,
+                should_stop=should_stop,
+            )
+
+        self._run_model_task("depass", worker, auto_inc=False)
 
     def measure_ocv(self):
         """SOP 6.2.2 单次开路电压快速测量"""
         if self.is_testing:
             return
-        self.control_panel.ocv_btn.config(state=tk.DISABLED)
+        self.control_panel.ocv_btn.configure(state="disabled")
         self.control_panel.set_status("正在测量开路电压 (OCV)...", "#E65100")
 
         def task():
@@ -364,7 +617,9 @@ class MainWindow:
             def _done():
                 color = "#1B5E20" if ok else "#C62828"
                 self.control_panel.set_status(f"开路电压: {msg}" if ok else msg, color)
-                if not ok:
+                if ok:
+                    self.kpi_bar.update_values(v_idle=v_oc)
+                else:
                     messagebox.showerror("OCV 测量失败", msg)
                 self._sync_control_buttons()
             self.root.after(0, _done)
@@ -380,8 +635,10 @@ class MainWindow:
             def _done():
                 if ok:
                     self.control_panel.set_status("已强制断开电子负载 (INP OFF)", "#1B5E20")
+                    self.model_test_panel.set_status("已强制断开电子负载 (INP OFF)", "#1B5E20")
                 else:
                     self.control_panel.set_status(f"断开负载失败: {msg}", "#C62828")
+                    self.model_test_panel.set_status(f"断开负载失败: {msg}", "#C62828")
                     messagebox.showerror("错误", msg)
             self.root.after(0, _done)
 
