@@ -1,71 +1,153 @@
+"""现代化圆角测试记录表格与 SOP 第 6 章统计面板（融合 CustomTkinter 双主题）。"""
+from __future__ import annotations
+
 import logging
 import tkinter as tk
-from ..theme import COLORS, FONT_MONO, FONT_UI_BOLD
 from tkinter import messagebox, ttk
 from typing import Callable, Optional
 
+import customtkinter as ctk
+
 from ...measurement.internal_resistance import MeasurementRecord
+from ..theme import (
+    CTK_COLORS,
+    CTK_FONT_BOLD,
+    CTK_FONT_SMALL,
+    CTK_FONT_TITLE,
+    apply_treeview_theme,
+    load_theme_mode,
+    pick,
+)
 
 
-class DataPanel(ttk.LabelFrame):
-    """锂电池内阻测试结果表格与 SOP 第 6 章实时统计面板"""
+class DataPanel(ctk.CTkFrame):
+    """锂电池内阻测试结果表格与 SOP 第 6 章实时统计面板。"""
 
     COLUMNS = (
-        ("sample_id", "样品编号", 95),
-        ("load_setting", "负载设定", 85),
-        ("v_idle", "V_idle (V)", 90),
-        ("v_load", "V_load (V)", 90),
+        ("sample_id", "样品编号", 110),
+        ("load_setting", "负载设定", 105),
+        ("v_idle", "V_idle (V)", 95),
+        ("v_load", "V_load (V)", 95),
         ("i_load", "I_load (mA)", 95),
         ("delta_v", "ΔV (mV)", 85),
         ("ri_ohm", "内阻 Ri (Ω)", 100),
         ("duration", "通电 (s)", 75),
         ("status", "状态", 65),
-        ("note", "备注", 160),
-        ("timestamp", "测试时间", 135),
+        ("note", "备注", 210),
+        ("timestamp", "测试时间", 145),
     )
 
-    def __init__(self, master, data_manager, on_export_csv: Optional[Callable[[], None]] = None):
-        super().__init__(master, text="测试记录与 SOP 统计汇总", padding="10")
+    def __init__(
+        self,
+        master,
+        data_manager,
+        on_export_csv: Optional[Callable[[], None]] = None,
+        theme_mode: Optional[str] = None,
+    ):
+        super().__init__(
+            master,
+            fg_color=CTK_COLORS["surface"],
+            border_color=CTK_COLORS["border"],
+            border_width=1,
+            corner_radius=12,
+        )
         self.data_manager = data_manager
         self._on_export_csv = on_export_csv
+        self._theme_mode = theme_mode or load_theme_mode()
 
         self.create_widgets()
+        self.refresh_theme(self._theme_mode)
         self.refresh_statistics()
 
     def create_widgets(self):
-        self._setup_styles()
+        inner = ctk.CTkFrame(self, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=14, pady=12)
 
-        # ── 底部操作栏（先 pack 到 BOTTOM，确保任何窗口尺寸下都不会被表格挤掉） ──
-        btn_frame = ttk.Frame(self)
-        btn_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(4, 0))
+        # ── 顶部栏：标题 + 操作按钮 ──
+        header = ctk.CTkFrame(inner, fg_color="transparent")
+        header.pack(fill="x", pady=(0, 8))
 
-        self.export_btn = ttk.Button(
-            btn_frame, text="导出 CSV (含统计)", command=self._handle_export
+        ctk.CTkLabel(
+            header,
+            text="测试记录与 SOP 统计汇总",
+            font=CTK_FONT_TITLE,
+            text_color=CTK_COLORS["text"],
+        ).pack(side="left")
+
+        self.clear_data_button = ctk.CTkButton(
+            header,
+            text="清除全部",
+            command=self.confirm_clear_data,
+            width=80,
+            height=28,
+            corner_radius=7,
+            font=CTK_FONT_SMALL,
+            fg_color=CTK_COLORS["danger_bg"],
+            hover_color=CTK_COLORS["btn_sec_hover"],
+            border_color=CTK_COLORS["danger"],
+            border_width=1,
+            text_color=CTK_COLORS["danger"],
         )
-        self.export_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self.clear_data_button.pack(side="right", padx=(6, 0))
 
-        self.delete_btn = ttk.Button(
-            btn_frame, text="删除选中行", command=self.delete_selected
+        self.delete_btn = ctk.CTkButton(
+            header,
+            text="删除选中行",
+            command=self.delete_selected,
+            width=86,
+            height=28,
+            corner_radius=7,
+            font=CTK_FONT_SMALL,
+            fg_color=CTK_COLORS["btn_sec"],
+            hover_color=CTK_COLORS["btn_sec_hover"],
+            border_color=CTK_COLORS["btn_sec_border"],
+            border_width=1,
+            text_color=CTK_COLORS["text"],
         )
-        self.delete_btn.pack(side=tk.RIGHT, padx=(8, 0))
+        self.delete_btn.pack(side="right", padx=(6, 0))
 
-        self.clear_data_button = ttk.Button(
-            btn_frame, text="清除全部数据", command=self.confirm_clear_data
+        self.export_btn = ctk.CTkButton(
+            header,
+            text="导出 CSV (含统计)",
+            command=self._handle_export,
+            width=126,
+            height=28,
+            corner_radius=7,
+            font=CTK_FONT_BOLD,
+            fg_color=CTK_COLORS["primary"],
+            hover_color=CTK_COLORS["primary_hover"],
+            text_color="#FFFFFF",
         )
-        self.clear_data_button.pack(side=tk.RIGHT)
+        self.export_btn.pack(side="right")
 
-        # ── SOP 第 6 章统计摘要栏（紧贴底部操作栏上方） ──
-        stats_frame = ttk.LabelFrame(self, text="SOP 第 6 章统计汇总 — 内阻 Ri (Ω)", padding="6")
-        stats_frame.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 4))
+        # ── 底部 SOP 第 6 章统计摘要条 ──
+        stats_card = ctk.CTkFrame(
+            inner,
+            fg_color=CTK_COLORS["surface_alt"],
+            border_color=CTK_COLORS["border"],
+            border_width=1,
+            corner_radius=8,
+        )
+        stats_card.pack(side="bottom", fill="x", pady=(8, 0))
 
         self.stats_var = tk.StringVar(value="暂无有效内阻数据")
-        ttk.Label(stats_frame, textvariable=self.stats_var, font=("TkDefaultFont", 9)).pack(
-            side=tk.LEFT, fill=tk.X, expand=True
-        )
+        ctk.CTkLabel(
+            stats_card,
+            textvariable=self.stats_var,
+            font=CTK_FONT_SMALL,
+            text_color=CTK_COLORS["muted"],
+            anchor="w",
+        ).pack(fill="x", padx=10, pady=6)
 
-        # ── 表格容器（最后 pack，自动占满剩余空间） ──
-        table_container = ttk.Frame(self)
-        table_container.pack(fill=tk.BOTH, expand=True)
+        # ── 表格容器 ──
+        table_container = ctk.CTkFrame(
+            inner,
+            fg_color=CTK_COLORS["surface"],
+            border_color=CTK_COLORS["border"],
+            border_width=1,
+            corner_radius=8,
+        )
+        table_container.pack(fill="both", expand=True)
 
         col_ids = tuple(c[0] for c in self.COLUMNS)
         self.tree = ttk.Treeview(
@@ -82,47 +164,42 @@ class DataPanel(ttk.LabelFrame):
             self.tree.heading(col_id, text=heading)
             self.tree.column(col_id, width=width, minwidth=60, stretch=tk.NO, anchor=anchor)
 
-        self.tree.tag_configure("PASS", foreground=COLORS["success"], background="#F0FDF4")
-        self.tree.tag_configure("WARN", foreground=COLORS["warn"], background="#FFFBEB")
-        self.tree.tag_configure("FAIL", foreground=COLORS["danger"], background="#FEF2F2")
-
         vscroll = ttk.Scrollbar(table_container, orient=tk.VERTICAL, command=self.tree.yview)
         hscroll = ttk.Scrollbar(table_container, orient=tk.HORIZONTAL, command=self.tree.xview)
         self.tree.configure(yscrollcommand=vscroll.set, xscrollcommand=hscroll.set)
 
-        self.tree.grid(row=0, column=0, sticky="nsew")
-        vscroll.grid(row=0, column=1, sticky="ns")
-        hscroll.grid(row=1, column=0, sticky="ew")
+        self.tree.grid(row=0, column=0, sticky="nsew", padx=(2, 0), pady=(2, 0))
+        vscroll.grid(row=0, column=1, sticky="ns", pady=(2, 0), padx=(0, 2))
+        hscroll.grid(row=1, column=0, sticky="ew", padx=(2, 0), pady=(0, 2))
         table_container.rowconfigure(0, weight=1)
         table_container.columnconfigure(0, weight=1)
 
-    def _setup_styles(self):
-        style = ttk.Style()
-        style.configure(
-            "DataPanel.Treeview",
-            background=COLORS["surface"],
-            foreground=COLORS["text"],
-            fieldbackground=COLORS["surface"],
-            bordercolor=COLORS["border"],
-            rowheight=26,
-            font=FONT_MONO,
+    def refresh_theme(self, mode: Optional[str] = None):
+        """切换深/浅主题后同步 Treeview 与状态行标签配色。"""
+        if mode is not None:
+            self._theme_mode = mode
+        apply_treeview_theme(self, self._theme_mode)
+        self.tree.tag_configure(
+            "PASS",
+            foreground=pick("success", self._theme_mode),
+            background=pick("success_bg", self._theme_mode),
         )
-        style.configure(
-            "DataPanel.Treeview.Heading",
-            background=COLORS["surface_alt"],
-            foreground="#334155",
-            bordercolor=COLORS["border"],
-            font=FONT_UI_BOLD,
-            padding=(6, 5),
+        self.tree.tag_configure(
+            "WARN",
+            foreground=pick("warn", self._theme_mode),
+            background=pick("warn_bg", self._theme_mode),
         )
-        style.map("DataPanel.Treeview", background=[("selected", COLORS["primary_soft"])], foreground=[("selected", COLORS["text"])])
+        self.tree.tag_configure(
+            "FAIL",
+            foreground=pick("danger", self._theme_mode),
+            background=pick("danger_bg", self._theme_mode),
+        )
 
     def _handle_export(self):
         if self._on_export_csv:
             self._on_export_csv()
 
     def add_record_row(self, record: MeasurementRecord):
-        """在表格末尾添加一条测试记录并刷新统计栏"""
         ri_str = f"{record.r_internal_ohm:.4f}" if record.r_internal_ohm is not None else "N/A"
         values = (
             record.sample_id,
@@ -143,7 +220,6 @@ class DataPanel(ttk.LabelFrame):
         self.refresh_statistics()
 
     def refresh_statistics(self):
-        """重新计算并显示 SOP 第 6 章统计指标"""
         st = self.data_manager.get_ri_statistics()
         if not st:
             self.stats_var.set("暂无有效内阻数据")
@@ -191,5 +267,3 @@ class DataPanel(ttk.LabelFrame):
                 self.tree.delete(item)
             self.refresh_statistics()
             logging.info(msg)
-        else:
-            messagebox.showerror("错误", msg)

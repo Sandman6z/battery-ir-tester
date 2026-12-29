@@ -20,12 +20,14 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
-
-      - name: Set up Python
-        run: uv python install
+        with:
+          python-version: '3.11'
 
       - name: Install dependencies
         run: uv sync --locked --group dev
+
+      - name: Run unit tests
+        run: uv run --no-sync python -m unittest discover -s tests -v
 
       - name: Build with Nuitka
         run: uv run --locked python scripts/build_nuitka.py
