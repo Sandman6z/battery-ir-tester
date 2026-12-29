@@ -1,21 +1,19 @@
 # 工程架构
 
-Smart Instrument 是单机 Tkinter 应用，通过 PyVISA 连接电子负载和万用表。采集记录先存于内存，由用户手动导出 CSV；不依赖服务端或数据库。
+Battery IR Tester 是单机 Tkinter 应用，基于 **VusionGroup QAA SOP v2.3 第 6.2.4 节（Internal Resistance / Figure 8）**，通过 PyVISA 控制三台仪器完成锂电池直流内阻自动化测试。测试记录存于内存并实时计算 SOP 第 6 章统计指标，由用户导出 UTF-8 BOM CSV。
 
 | 位置 | 职责 |
-| --- | --- |
-| [`main.py`](../src/smart_instrument/main.py) | 组合应用：初始化日志、创建 Tk 窗口、设备控制器和数据管理器。控制台命令、`python -m smart_instrument` 和 EXE 的入口最终都调用 `main()`。 |
-| [`gui/`](../src/smart_instrument/gui/) | 事件处理、界面状态和采集流程。`MainWindow` 协调扫描、连接和采集；三个面板分别负责连接、负载控制和数据展示。耗时操作通常在后台线程执行，结果调度回 Tk 界面。 |
-| [`connection/`](../src/smart_instrument/connection/) | VISA 资源扫描、设备识别、去重与 LAN 优先选择，按扫描结果协调自动连接；不负责实例化驱动。 |
-| [`device/`](../src/smart_instrument/device/) | `DeviceController` 持有 VISA ResourceManager、管理驱动实例，对界面提供连接和测量接口。具体驱动负责 VISA 会话和仪器命令。 |
-| [`data/`](../src/smart_instrument/data/) | 保存内存中的测量结果、清空数据、导出 CSV；不直接控制设备或界面。 |
-| [`config.py`](../src/smart_instrument/config.py) | 默认设备探测地址、通信超时、界面参数与电阻调节步长。 |
-
-启动时，界面通过控制器扫描资源，识别结果用于更新连接列表和尝试自动连接。采集时，窗口通过控制器设置或读取负载并取回测量结果，再将选中的记录提交给数据管理器和表格。自动连接会协调连接顺序，驱动的实际创建由控制器统一处理。
+| :--- | :--- |
+| [`main.py`](../src/battery_ir_tester/main.py) | 组装应用：初始化日志、创建 Tk 主窗口、`DeviceController` 和 `DataManager`。控制台命令 `battery-ir-tester`、`python -m battery_ir_tester` 和 `entry_point.py` 均调用 `main()`。 |
+| [`measurement/`](../src/battery_ir_tester/measurement/) | **核心测试引擎**：`InternalResistanceTester`、`TestConfig`、`MeasurementRecord` 与多档位一致性汇总，不依赖 Tkinter，支持无硬件单元测试。 |
+| [`gui/`](../src/battery_ir_tester/gui/) | 界面与线程调度：`MainWindow` 协调扫描、自动连接、内阻测试与紧急断载；`ConnectionPanel`、`ControlPanel`、`DataPanel` 分别负责设备连接、参数控制和结果/统计展示。 |
+| [`connection/`](../src/battery_ir_tester/connection/) | VISA 资源扫描、幽灵/离线 USB 过滤、设备识别、去重与 LAN 固定 IP 优先选择。 |
+| [`device/`](../src/battery_ir_tester/device/) | `BaseInstrument`（含单设备 `RLock` 并发保护）、`IT8811`、`DMM6500`、`Keysight34461A` 及 `DeviceController`（提供并行电压/电流读取与快速 `INP 0` 断载）。 |
+| [`data/`](../src/battery_ir_tester/data/) | 内存记录管理、SOP 第 6 章统计（均值/中位数/标准差/$\mu\pm 2\sigma$/$\mu\pm 3\sigma$）与 CSV 导出。 |
+| [`config.py`](../src/battery_ir_tester/config.py) | 仪器探测地址、超时、默认 CR 模式、SOP 7.2 电池预设与界面配置。 |
 
 ## 维护检查
 
-- 调整设备发现规则时，检查 `connection/manager.py` 和 `config.py`。调整驱动映射或测量接口时，检查 `device/controller.py` 及调用它的界面代码。
-- [`Package Check`](../.github/workflows/package-check.yml) 对 PR 执行普通安装（非 editable），验证模块入口和所需子包能从安装环境导入，不启动 GUI 或访问仪器。仅验证源码或 editable 安装无法发现 wheel 遗漏子包的问题。
-- [`test_controller.py`](../test_controller.py) 会创建 VISA ResourceManager 并扫描设备，不是无硬件单元测试。驱动行为或实机连接不在安装检查的覆盖范围内。
-- [`superpowers/`](superpowers/) 下带日期的计划和设计是历史记录，可能包含未采用的方案。当前行为以源码和本页为准。
+- 修改测试流程或安全断载逻辑时，优先在 [`tests/test_internal_resistance.py`](../tests/test_internal_resistance.py) 补充无硬件单元测试，并保证 `INP 0` 在 `finally` 中必执行、通电时长 ≤ 2.0 s。
+- [`Package Check`](../.github/workflows/package-check.yml) 在 Windows 上执行非 editable 安装，验证 `battery-ir-tester` 入口点并运行全部单元测试。
+- [`scripts/probe_devices.py`](../scripts/probe_devices.py) 是实机 VISA 探测诊断脚本，需要连接仪器并在安装 Keysight IO Libraries / NI-VISA 的机器上运行。

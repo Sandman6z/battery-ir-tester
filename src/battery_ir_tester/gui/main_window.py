@@ -76,13 +76,28 @@ class MainWindow:
     # ── 设备扫描与连接（复用现有架构） ──
 
     def scan_devices(self):
-        """新流程：扫描 → 自动连接（单一决策点，无双重触发）"""
-        self.root.after(0, lambda: self.connection_panel.status_label.config(
-            text="正在扫描设备...", foreground="orange"
-        ))
+        """启动时扫描并自动连接"""
+        self._run_scan_and_connect(disconnect_first=False)
 
-        def on_device_found(display_text, resource, device_key):
-            self.root.after(0, lambda: _update_list(display_text, resource, device_key))
+    def on_rescan_clicked(self):
+        if self.is_testing:
+            messagebox.showwarning("提示", "测试进行中，请先停止测试再重新扫描")
+            return
+        threading.Thread(target=self.rescan_devices, daemon=True).start()
+
+    def rescan_devices(self):
+        """先安全断载并断开已连接设备，再重新扫描并自动连接"""
+        self._run_scan_and_connect(disconnect_first=True)
+
+    def _run_scan_and_connect(self, disconnect_first=False):
+        """统一流程：可选断载断开 → 扫描 → 自动连接（单一决策点，无双重触发）"""
+        if not disconnect_first:
+            self.root.after(0, lambda: self.connection_panel.status_label.config(
+                text="正在扫描设备...", foreground="orange"
+            ))
+
+        current_list = []
+        current_info = {}
 
         def _update_list(display_text, resource, device_key):
             if display_text not in current_list:
@@ -92,9 +107,19 @@ class MainWindow:
                     current_list, current_info, None, None, None
                 )
 
-        current_list = []
-        current_info = {}
+        def on_device_found(display_text, resource, device_key):
+            self.root.after(0, lambda: _update_list(display_text, resource, device_key))
 
+        if disconnect_first:
+            if self.device_controller.it8811_connected:
+                self.device_controller.set_load_input(False, fast=True)
+                self.device_controller.disconnect_it8811()
+            if self.device_controller.dmm6500_connected:
+                self.device_controller.disconnect_dmm6500()
+            if self.device_controller.keysight_34461a_connected:
+                self.device_controller.disconnect_keysight_34461a()
+
+        action_label = "重新扫描" if disconnect_first else "扫描"
         try:
             scan_result = self.device_controller.scan_devices(
                 on_device_found=on_device_found
@@ -108,7 +133,7 @@ class MainWindow:
 
                 if not any([it8811, dmm, keysight]):
                     self.connection_panel.on_scan_complete(False, "未找到设备")
-                    logging.warning("扫描完成，未找到任何已知设备")
+                    logging.warning("%s完成，未找到任何已知设备", action_label)
                     return
 
                 self.connection_panel.status_label.config(
@@ -150,96 +175,9 @@ class MainWindow:
             self.root.after(0, phase2_connect)
 
         except Exception as e:
-            logging.error(f"扫描失败: {e}")
-            self.root.after(0, lambda: self.connection_panel.on_scan_complete(
-                False, f"扫描失败: {str(e)}"
-            ))
-
-    def on_rescan_clicked(self):
-        if self.is_testing:
-            messagebox.showwarning("提示", "测试进行中，请先停止测试再重新扫描")
-            return
-        threading.Thread(target=self.rescan_devices, daemon=True).start()
-
-    def rescan_devices(self):
-        def on_device_found(display_text, resource, device_key):
-            self.root.after(0, lambda: _update_list(display_text, resource, device_key))
-
-        def _update_list(display_text, resource, device_key):
-            if display_text not in current_list:
-                current_list.append(display_text)
-                current_info[display_text] = resource
-                self.connection_panel.update_device_list(
-                    current_list, current_info, None, None, None
-                )
-
-        current_list = []
-        current_info = {}
-
-        if self.device_controller.it8811_connected:
-            self.device_controller.set_load_input(False, fast=True)
-            self.device_controller.disconnect_it8811()
-        if self.device_controller.dmm6500_connected:
-            self.device_controller.disconnect_dmm6500()
-        if self.device_controller.keysight_34461a_connected:
-            self.device_controller.disconnect_keysight_34461a()
-
-        try:
-            scan_result = self.device_controller.scan_devices(
-                on_device_found=on_device_found
-            )
-
-            def reconnect():
-                self.connection_panel.update_device_list(
-                    scan_result[0], scan_result[1],
-                    scan_result[2], scan_result[3], scan_result[4]
-                )
-
-                if not any([scan_result[2], scan_result[3], scan_result[4]]):
-                    self.connection_panel.on_scan_complete(False, "未找到设备")
-                    return
-
-                self.connection_panel.status_label.config(
-                    text="正在连接设备...", foreground="orange"
-                )
-
-                def on_connect(device_key, success, msg):
-                    self.root.after(0, lambda: self._update_device_status(
-                        device_key, success, msg
-                    ))
-
-                def do_reconnect():
-                    self.connection_manager.auto_connect(
-                        scan_result, self.device_controller, on_connect=on_connect
-                    )
-
-                    connected = sum([
-                        self.device_controller.it8811_connected,
-                        self.device_controller.dmm6500_connected,
-                        self.device_controller.keysight_34461a_connected,
-                    ])
-                    total = sum([1 for d in [
-                        scan_result[2], scan_result[3], scan_result[4]
-                    ] if d])
-
-                    def report_status():
-                        if connected == total:
-                            self.connection_panel.on_scan_complete(True, f"所有设备已连接 ({connected}/{total})")
-                        elif connected > 0:
-                            self.connection_panel.on_scan_complete(True, f"部分设备已连接 ({connected}/{total})")
-                        else:
-                            self.connection_panel.on_scan_complete(False, "设备连接失败")
-
-                    self.root.after(0, report_status)
-
-                threading.Thread(target=do_reconnect, daemon=True).start()
-
-            self.root.after(0, reconnect)
-
-        except Exception as e:
-            logging.error(f"重新扫描失败: {e}")
-            self.root.after(0, lambda: self.connection_panel.on_scan_complete(
-                False, f"重新扫描失败: {str(e)}"
+            logging.error(f"{action_label}失败: {e}")
+            self.root.after(0, lambda err=str(e): self.connection_panel.on_scan_complete(
+                False, f"{action_label}失败: {err}"
             ))
 
     def _sync_control_buttons(self):
@@ -253,35 +191,7 @@ class MainWindow:
         self._sync_control_buttons()
 
     def _update_device_status(self, device_key, success, msg):
-        status_map = {
-            'it8811': ('it8811_status', 'it8811_button'),
-            'dmm6500': ('dmm6500_status', 'dmm6500_button'),
-            'keysight_34461a': ('keysight_status', 'keysight_button'),
-        }
-        mapper = {
-            'it8811': 'it8811',
-            'dmm6500': 'dmm6500',
-            'keysight_34461a': 'keysight',
-        }
-
-        config = status_map.get(device_key)
-        if not config:
-            return
-
-        status_attr, button_attr = config
-        panel = self.connection_panel
-        status_label = getattr(panel, status_attr)
-        button = getattr(panel, button_attr)
-
-        if success:
-            status_label.config(text="已连接", foreground="green")
-            button.config(text="断开")
-        else:
-            status_label.config(text="错误", foreground="red")
-            panel._set_tooltip(status_label, msg)
-
-        panel._set_connecting(mapper.get(device_key, device_key), False)
-        button.config(state=tk.NORMAL)
+        self.connection_panel.set_device_status(device_key, success, msg)
         self.on_device_status_change(device_key, success)
 
     # ── 锂电池内阻测试流程 ──

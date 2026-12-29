@@ -22,7 +22,9 @@ jobs:
       - name: Check installed entry points without launching the GUI
         run: >-
           uv run --no-sync python -I -c "from importlib.metadata import distribution;
-          from smart_instrument.__main__ import main;
-          from smart_instrument.main import main as app_main;
-          entry = next(ep for ep in distribution('auto-test-tool').entry_points if ep.group == 'console_scripts' and ep.name == 'smart_instrument');
+          from battery_ir_tester.__main__ import main;
+          from battery_ir_tester.main import main as app_main;
+          entry = next(ep for ep in distribution('battery-ir-tester').entry_points if ep.group == 'console_scripts' and ep.name == 'battery-ir-tester');
           assert entry.load() is app_main is main"
+      - name: Run unit tests
+        run: uv run --no-sync python -m unittest discover -s tests -v

@@ -5,8 +5,8 @@ import logging
 # 添加src目录到Python路径
 sys.path.insert(0, os.path.abspath('src'))
 
-from smart_instrument.device.controller import DeviceController
-from smart_instrument.config import Config
+from battery_ir_tester.device.controller import DeviceController
+from battery_ir_tester.config import Config
 
 # 配置日志
 logging.basicConfig(level=logging.INFO)

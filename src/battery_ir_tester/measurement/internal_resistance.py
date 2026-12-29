@@ -9,8 +9,8 @@ import time
 @dataclass
 class TestConfig:
     """SOP 6.2.4 锂电池内阻测试参数配置"""
-    load_mode: str = "CC"                     # "CC" (mA) 或 "CR" (Ω)
-    load_values: List[float] = field(default_factory=lambda: [30.0])
+    load_mode: str = "CR"                     # "CR" (Ω, 默认) 或 "CC" (mA)
+    load_values: List[float] = field(default_factory=lambda: [100.0])
     load_delay_s: float = 1.0                 # 加载后延迟测量时间 (SOP: 1s)
     max_load_duration_s: float = 2.0          # 最大允许通电时间 (SOP: ≤2s)
     rest_between_loads_s: float = 2.0         # 多档位测试时的恢复间隔 (s)

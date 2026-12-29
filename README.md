@@ -23,10 +23,18 @@
 
 ## 快速运行
 
+1. 确保测试机已安装 **Keysight IO Libraries**（或 NI-VISA）以及 **uv**。
+2. 直接双击根目录的 **`启动内阻测试.bat`**，或在终端执行：
+
 ```powershell
-# 运行图形界面
+# 运行图形界面（务必带 --no-dev，避免安装打包工具链）
 uv run --no-dev python entry_point.py
 
 # 运行单元测试
 uv run --no-dev python -m unittest discover -s tests -v
+
+# 实机 VISA 探测诊断
+uv run --no-dev python scripts/probe_devices.py
 ```
+
+> 遇到环境配置、局域网设备搜不到或接线排查问题时，可直接把本项目交给任意 AI 助手，AI 会自动读取根目录的 [`AGENTS.md`](AGENTS.md) 协助排障。

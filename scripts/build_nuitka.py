@@ -21,18 +21,18 @@ def build():
         "--enable-plugin=tk-inter",
         "--windows-console-mode=disable", # Hide console window
         "--output-dir=dist_nuitka",
-        "--output-filename=SmartInstrument.exe",
+        "--output-filename=BatteryIRTester.exe",
         "--remove-output",  # Remove temporary build directory
         "--assume-yes-for-downloads", # Automatically download C compiler if needed
         # Explicitly include the source package if needed, but Nuitka usually finds it via imports
-        # "--include-package=smart_instrument", 
+        # "--include-package=battery_ir_tester", 
         "entry_point.py"
     ]
     
     print(f"Running command: {' '.join(cmd)}")
     
     subprocess.run(cmd, check=True)
-    print("\nBuild complete! Check dist_nuitka/SmartInstrument.exe")
+    print("\nBuild complete! Check dist_nuitka/BatteryIRTester.exe")
 
 if __name__ == "__main__":
     build()

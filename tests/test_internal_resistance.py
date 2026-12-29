@@ -3,8 +3,8 @@ import os
 import tempfile
 import unittest
 
-from smart_instrument.data.manager import DataManager, compute_sop_stats
-from smart_instrument.measurement.internal_resistance import (
+from battery_ir_tester.data.manager import DataManager, compute_sop_stats
+from battery_ir_tester.measurement.internal_resistance import (
     InternalResistanceTester,
     TestConfig,
     compute_multi_load_summary,

@@ -12,11 +12,11 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["smart_instrument", "smart_instrument.*"]
+include = ["battery_ir_tester", "battery_ir_tester.*"]
 namespaces = false
 
 [project.scripts]
-battery-ir-tester = "smart_instrument.main:main"
+battery-ir-tester = "battery_ir_tester.main:main"
 
 [build-system]
 requires = ["setuptools", "wheel"]
